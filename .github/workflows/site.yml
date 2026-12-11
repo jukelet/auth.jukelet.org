@@ -12,8 +12,9 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: site-${{ github.ref }}
-  # A newer push replaces the checks of a pull request; a run on main, which may be publishing, is never cut off.
+  # Publishing has a group of its own, so that a push neither cuts it off nor takes its place in the queue; a newer
+  # push replaces only the checks of a pull request.
+  group: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy && 'site-publish' || format('site-{0}', github.ref) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   site:
