@@ -1,84 +1,106 @@
 # auth.jukelet.org
 
-The page a music service sends the browser to at the end of a sign-in that a [Jukelet](https://jukelet.org/) began:
-`https://auth.jukelet.org/callback`. A Jukelet on a home network has no address that a service such as Spotify
-would send a browser to, so the project serves this one static page for every household. Each household registers
-its address with its own app at the service.
+When you connect your [Jukelet](https://jukelet.org/) to a music service such as Spotify, you sign in on the
+service's own website. At the end, the service sends your browser back to an address agreed in advance, and that
+address has to be on the internet. Your Jukelet lives on your home network and has no such address.
 
-The decision and the contract with the node are ADR 0039 of
-[`jukelet/jukelet`](https://github.com/jukelet/jukelet/blob/main/docs/adr/0039-sign-in-relay-page-of-its-own.md).
+This repository is that address: one small page at `https://auth.jukelet.org/callback`, the same for every
+household. Its only job is to pass your browser on to your Jukelet at home.
 
-## What the page does
+## What happens when you sign in
 
-The service sends the browser to `/callback` with a `code` (or an `error`) and the `state` that the Jukelet began
-the sign-in with.
+1. On your Jukelet's web page you choose to connect a music service.
+2. The service asks you to sign in and to let Jukelet in.
+3. The service sends your browser to `auth.jukelet.org/callback` with a one-time code.
+4. The page sends your browser straight on to your Jukelet, which finishes the sign-in.
 
-- **A sign-in begun in Jukelet's WebUI** has `state` of the form `<check>.<origin>`. `<origin>` is the origin of
-  that WebUI as the URL standard writes one (`http://192.168.1.20:8080`: ASCII, no path, no slash at its end), in
-  base64url without padding. The page sends the browser to `<origin>/accounts/finish` with `code` or `error`, and
-  `state`, and nothing else of the address. It also leaves the history. It does so only when the origin is `http`
-  or `https` and its host is on a local network:
-  - an IP address of a loopback, private or link-local range (`127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`,
-    `192.168.0.0/16`, `169.254.0.0/16`, `::1`, `fc00::/7`, `fe80::/10`);
-  - a name that public DNS does not give out: one label, or one ending in `.local`, `.lan`, `.home`, `.home.arpa`,
-    `.internal` or `.localhost`.
+Sometimes the page cannot pass the browser on: the sign-in was started on the command line, or the address of your
+Jukelet does not look like one on a home network. Then the page shows the whole address with a button **Copy the
+address**. Paste it where Jukelet asks for it.
 
-  Because only the origin is taken, the page cannot be used to send a browser to another page of a device on the
-  network with words of someone else's choosing.
-- **Otherwise**, and for a sign-in begun on the command line (`state` without a dot), it shows the whole address and
-  a button to copy it, to be pasted where Jukelet asked for it.
+## Why it is safe
 
-Only the Jukelet that began the sign-in holds the verifier the code needs (PKCE), and it checks `state`, so a code
-is of no use anywhere else. The page keeps nothing and loads nothing. It makes no request of its own; its only
-navigation is the one back to the node. Its policy allows only its own inline script and style, by their hashes.
+- **It only passes the browser on.** The page stores nothing, loads nothing from anywhere and sends no data of its
+  own. All it does is in one file you can read: [`public/callback.html`](public/callback.html).
+- **Only to your home network.** The page passes the browser on only to an address on a local network: a private IP
+  address such as `192.168.1.20`, or a local name such as `jukebox.local`. It never sends it to an address on the
+  public internet.
+- **Only the code, and only to one place.** The page passes on the code (or the service's error) and a check value,
+  always to the same page of Jukelet, `/accounts/finish`, and nothing else. So nobody can use it to open some other
+  page on your network.
+- **The code is useless on its own.** Turning it into access needs a secret that only the Jukelet that started the
+  sign-in holds, and the code works for a few minutes only. That Jukelet also checks the check value. A code that ends
+  up anywhere else is worth nothing.
 
-### What the checks guarantee
+### Sign in at home
 
-The page judges an address by how it is written: it never sends a code to a public IP address or to a name that
-public DNS gives out. It cannot see where a name leads, because the browser asks the DNS of the network it is on at
-that moment:
-- a name the household's DNS does not know may be given the network's search domain, and some providers answer every
-  unknown name with a server of their own;
-- a phone that has moved to mobile data or to another Wi-Fi asks that network;
-- a one-label name equal to a top-level domain that has an address leads there.
+The page goes by how an address is written; it cannot see where a name really leads. Your browser looks a name up on
+whatever network it is on at that moment. If your phone has switched to mobile data, the name is looked up there and
+the sign-in simply fails: try again on your home Wi-Fi. On a network you do not trust, such as in a café or a hotel,
+whoever runs it could point a local name at a computer of their own. All they could catch is a code that is useless
+without the secret on your Jukelet, but the simplest habit is still the best: connect music services at home.
 
-A code that goes astray in such a way is a sign-in that fails, since only the node holds the verifier. To use a
-code, someone must begin a sign-in with a verifier of their own, get a household's member to open their link, and
-control the network that member's browser is on. On such a network a private IP address may be theirs too, so the
-page takes names as well as IP addresses. ADR 0039 says the same.
+## For developers
 
-## Files
+### What the page expects
+
+The service sends the browser to `/callback` with `code` (or `error`) and `state`. Jukelet makes `state` in one of
+two forms:
+
+- `<check>`: a sign-in started on the command line. The page shows the address to copy.
+- `<check>.<origin>`: a sign-in started on Jukelet's web page. `<origin>` is the address of that web page in
+  base64url without padding, written exactly as a browser writes an origin: scheme, host and port, with no path and
+  no slash at the end, for example `http://192.168.1.20:8080`.
+
+For the second form the page sends the browser to `<origin>/accounts/finish` with `code` or `error`, and `state`,
+and replaces its own entry in the browser's history. It does so only when the origin is `http` or `https` and its
+host is
+- an IP address of a loopback, private or link-local range: `127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`,
+  `192.168.0.0/16`, `169.254.0.0/16`, `::1`, `fc00::/7` or `fe80::/10`; or
+- a name without a dot, or one ending in `.local`, `.lan`, `.home`, `.home.arpa`, `.internal` or `.localhost`.
+
+For any other address the page says it could not use it and shows the address to copy.
+
+The address `/callback` and both forms of `state` are shared with
+[Jukelet itself](https://github.com/jukelet/jukelet), so they change only together with it.
+
+The page's Content Security Policy allows only its own inline script and style, by their hashes.
+`public/_headers` repeats that policy and adds `frame-ancestors 'none'`, `no-store` and `noindex`.
+
+### Files
 
 - `public/callback.html`: the page, with its policy in a `<meta>` element.
-- `public/_headers`: the headers Cloudflare serves each page with. It repeats the page's policy and adds
-  `frame-ancestors 'none'`, `no-store` and `noindex`.
-- `public/index.html`: what `https://auth.jukelet.org/` says.
-- `tests/callback.spec.ts`: the page in Chromium. Every request is answered by the test, so no network is involved.
-- `scripts/check-served.mjs`: the page as the Workers runtime serves it, under `wrangler dev` or on the live site.
+- `public/_headers`: the headers Cloudflare sends with each page.
+- `public/index.html`: what `https://auth.jukelet.org/` shows.
+- `tests/callback.spec.ts`: tests of the page in Chromium. The tests answer every request themselves, so they need
+  no network.
+- `scripts/check-served.mjs`: checks the page as Cloudflare serves it, locally under `wrangler dev` or on the live
+  site.
 - `wrangler.jsonc`: the Cloudflare Workers project that serves `public/` at `auth.jukelet.org`.
 
-## Checks
+### Running the checks
 
-Node.js 22.12 or later.
+You need Node.js 22.12 or later.
 
 ```sh
 npm ci
 npx playwright install chromium
 npm test                 # the page in a browser
-npm run test:workers     # the page as the Workers runtime serves it (wrangler dev)
-npm run check:live       # the deployed page
+npm run test:workers     # the page as Cloudflare serves it, locally (wrangler dev)
+npm run check:live       # the published page
 ```
 
-A change of the page's script or style changes its hash. `npm test` then names the new value, which goes into the
-page's policy and into `public/_headers`.
+If you change the page's script or style, its hash changes. `npm test` then prints the new value; put it into the
+policy in the page and into `public/_headers`.
 
-## Publishing
+### Publishing
 
-The workflow `Site` runs the checks on every pull request and push. The owner publishes by running it by hand on
-`main` with `deploy` set; it then checks the live page. The repository needs the secrets `CLOUDFLARE_API_TOKEN` and
-`CLOUDFLARE_ACCOUNT_ID`.
+The workflow **Site** runs the checks on every pull request and every push. Only the project's owner publishes: they
+run the workflow by hand on `main` with **deploy** ticked, and it checks the live page afterwards. It needs the
+repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
 
-The address must never move, and the format of `state` changes only together with the node.
+The address `https://auth.jukelet.org/callback` must never change: every household has entered it in its own app at
+the music service.
 
 ## Contributing and licence
 
