@@ -1,0 +1,17 @@
+{
+  // The static pages of public/, served at auth.jukelet.org by Cloudflare Workers: /callback is served from
+  // callback.html, exactly at that address, and public/_headers gives each page its headers.
+  "name": "jukelet-auth",
+  "compatibility_date": "2026-12-05",
+  "assets": {
+    "directory": "./public",
+    "not_found_handling": "none"
+  },
+  "routes": [
+    {
+      "pattern": "auth.jukelet.org",
+      "custom_domain": true
+    }
+  ],
+  "workers_dev": false
+}
