@@ -5,12 +5,12 @@
   https://auth.jukelet.org/callback, exactly that address and without a redirect: every household registers it with
   its app at the service, and the node compares the address it is given with the registered one, so it never moves.
 
-  The service puts a code (or a refusal) and the sign-in's state into the address. A sign-in begun in Jukelet's
-  WebUI writes into the state, after a dot and in base64url, the origin of that WebUI: the page sends the browser to
-  the WebUI's page that finishes a sign-in, /accounts/finish, with the code or the refusal and the state, if that
-  origin is on a local network. Otherwise, and for a sign-in begun on the command line, it shows the whole address
-  to be copied to the Jukelet that began the sign-in. Only that Jukelet holds the verifier the code needs (PKCE),
-  and it checks the state.
+  The service puts a code (or a refusal) and the sign-in's state into the address. A sign-in begun in Jukelet's WebUI
+  writes into the state, after a dot and in base64url, the origin of that WebUI: the page sends the browser to the
+  WebUI's page that finishes a sign-in, /accounts/finish, with the code or the refusal and the state, if that origin
+  is written as one of a local network (ADR 0039 says what that guarantees). Otherwise, and for a sign-in begun on the
+  command line, it shows the whole address to be copied to the Jukelet that began the sign-in. Only that Jukelet holds
+  the verifier the code needs (PKCE), and it checks the state.
 
   The page loads nothing, keeps nothing and makes no request. Its policy below holds it to that, public/_headers
   repeats the policy, and tests/callback.spec.ts checks both in a browser; a change of the script or of the style
@@ -99,9 +99,9 @@ button:focus-visible { outline: 3px solid #f0b400; outline-offset: 2px; }
     <button id="copy" type="button">Copy the address</button>
     <p id="status" role="status"></p>
   </div>
-  <p class="note">This page keeps nothing, and it sends a sign-in only back to a Jukelet on your own network. The code
-    in the address works only for the Jukelet that began the sign-in, which holds the other half of it, and only for a
-    few minutes.</p>
+  <p class="note">This page keeps nothing, and it sends a sign-in back only to an address of a local network that
+    Jukelet gave. The code in the address works only for the Jukelet that began the sign-in, which holds the other half
+    of it, and only for a few minutes. Sign in at home, not on a network you do not trust.</p>
 </main>
 <script>
 "use strict";

@@ -32,8 +32,20 @@ Only the Jukelet that began the sign-in holds the verifier the code needs (PKCE)
 is of no use anywhere else. The page keeps nothing and loads nothing. It makes no request of its own; its only
 navigation is the one back to the node. Its policy allows only its own inline script and style, by their hashes.
 
-A one-label name is looked up with the network's search domain, which whoever runs the network sets; a top-level
-domain that has an address of its own would also answer to it. Both are beyond what a page can check.
+### What the checks guarantee
+
+The page judges an address by how it is written: it never sends a code to a public IP address or to a name that
+public DNS gives out. It cannot see where a name leads, because the browser asks the DNS of the network it is on at
+that moment:
+- a name the household's DNS does not know may be given the network's search domain, and some providers answer every
+  unknown name with a server of their own;
+- a phone that has moved to mobile data or to another Wi-Fi asks that network;
+- a one-label name equal to a top-level domain that has an address leads there.
+
+A code that goes astray in such a way is a sign-in that fails, since only the node holds the verifier. To use a
+code, someone must begin a sign-in with a verifier of their own, get a household's member to open their link, and
+control the network that member's browser is on. On such a network a private IP address may be theirs too, so the
+page takes names as well as IP addresses. ADR 0039 says the same.
 
 ## Files
 
