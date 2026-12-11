@@ -13,7 +13,8 @@ permissions:
   contents: read
 concurrency:
   group: site-${{ github.ref }}
-  cancel-in-progress: true
+  # A newer push replaces the checks of a pull request; a run on main, which may be publishing, is never cut off.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   site:
     runs-on: ubuntu-24.04
