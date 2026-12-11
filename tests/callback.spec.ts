@@ -290,17 +290,22 @@ test("an origin outside a local network, or more than an origin, is not returned
   const seen = complaints(page);
   const states = [
     ...elsewhere.map(([origin, host]) => [returningTo(origin), host]),
-    [returningTo("http://küche.local"), "an address that cannot be read"],
-    ["made-up-check.", "an address that cannot be read"],
-    ["made-up-check.!!", "an address that cannot be read"],
-    ["made-up-check.QQ", "an address that cannot be read"],
+    [returningTo("http://küche.local"), ""],
+    ["made-up-check.", ""],
+    ["made-up-check.!!", ""],
+    ["made-up-check.QQ", ""],
   ];
   for (const [state, host] of states) {
     const address = `${ADDRESS}?code=made-up&state=${encodeURIComponent(state!)}`;
     await page.goto(address);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Almost done");
-    await expect(page.locator("#elsewhere")).toHaveText(host!);
-    await expect(page.getByText("which is not an address on a local network")).toBeVisible();
+    await expect(page.getByText("could not use the address that Jukelet asked to be sent back to")).toBeVisible();
+    // The address is named where it can be read, and left out where it cannot.
+    if (host) {
+      await expect(page.locator("#elsewhere")).toHaveText(host);
+    } else {
+      await expect(page.locator("#elsewhere")).toBeHidden();
+    }
     await expect(page.getByLabel("The address")).toHaveValue(address);
   }
   expect(requests).toHaveLength(states.length);

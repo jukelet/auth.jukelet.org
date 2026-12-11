@@ -19,7 +19,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-KwuOGemI2H1P9M0W7yAwV6XGBD/NNVGpuY/Bs0blrwc='; style-src 'sha256-4ZpXrICVV68ZlsqNimX7Ibh903VvZnUpZ5R1GrY+gCg='; img-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-OTqoGA+v5uNVhEmncdNUoEWl+uc2nC1ucNq+cM67LBc='; style-src 'sha256-4ZpXrICVV68ZlsqNimX7Ibh903VvZnUpZ5R1GrY+gCg='; img-src data:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -77,8 +77,8 @@ button:focus-visible { outline: 3px solid #f0b400; outline-offset: 2px; }
       page has nothing to do.</p>
   </div>
   <div id="away" hidden>
-    <p>Jukelet asked to be sent back to <code id="elsewhere"></code>, which is not an address on a local network, so
-      this page does not send the sign-in there.</p>
+    <p>This page could not use the address that Jukelet asked to be sent back to<span id="named">,
+      <code id="elsewhere"></code>,</span> so it does not send the sign-in there.</p>
   </div>
   <div id="agreed" hidden>
     <p>The service agreed. One step is left: copy this address and paste it where Jukelet asked for it, and Jukelet
@@ -175,7 +175,9 @@ button:focus-visible { outline: 3px solid #f0b400; outline-offset: 2px; }
     return;
   }
   if (back) {
-    element("elsewhere").textContent = back.host || "an address that cannot be read";
+    // Named where it can be read: not on a local network, or not written as Jukelet writes an origin.
+    element("elsewhere").textContent = back.host;
+    element("named").hidden = !back.host;
     element("away").hidden = false;
   }
 
