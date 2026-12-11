@@ -1,0 +1,210 @@
+<!doctype html>
+<!--
+  The page a music service sends the browser to at the end of a sign-in that a Jukelet began. A node has no address
+  that a service would send a browser to, so the project serves this static page for every household at
+  https://auth.jukelet.org/callback, exactly that address and without a redirect: every household registers it with
+  its app at the service, and the node compares the address it is given with the registered one, so it never moves.
+
+  The service puts a code (or a refusal) and the sign-in's state into the address. A sign-in begun in Jukelet's
+  WebUI writes into the state, after a dot and in base64url, the address of the WebUI's page that finishes it: the
+  page sends the browser there with the service's whole answer, if that address is on a local network. Otherwise, and
+  for a sign-in begun on the command line, it shows the whole address to be copied to the Jukelet that began the
+  sign-in. Only that Jukelet holds the verifier the code needs (PKCE), and it checks the state.
+
+  The page loads nothing, keeps nothing and makes no request. Its policy below holds it to that, public/_headers
+  repeats the policy, and tests/callback.spec.ts checks both in a browser; a change of the script or of the style
+  changes its hash, which that test names.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-LNPsWHmhObdwGADuVTioI+tR4wvwMT8PJ9bB3KdLuII='; style-src 'sha256-4ZpXrICVV68ZlsqNimX7Ibh903VvZnUpZ5R1GrY+gCg='; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Jukelet: finishing a sign-in</title>
+<style>
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  line-height: 1.5;
+}
+body { margin: 0; padding: 2rem 1rem; }
+main { max-width: 36rem; margin: 0 auto; }
+[hidden] { display: none !important; }
+.mark { margin: 0 0 1.5rem; font-weight: 700; letter-spacing: 0.04em; }
+h1 { margin: 0 0 1rem; font-size: 1.6rem; line-height: 1.25; }
+label { display: block; margin: 1.25rem 0 0.25rem; font-weight: 600; }
+code { overflow-wrap: anywhere; }
+textarea {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.5rem;
+  resize: vertical;
+  word-break: break-all;
+  font: 0.85rem/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+button {
+  margin-top: 0.75rem;
+  padding: 0.6rem 1.2rem;
+  border: 0;
+  border-radius: 0.4rem;
+  background: #0b5cd5;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+button:focus-visible { outline: 3px solid #f0b400; outline-offset: 2px; }
+.note { margin-top: 2rem; font-size: 0.9rem; }
+</style>
+</head>
+<body>
+<main>
+  <p class="mark">Jukelet</p>
+  <h1 id="heading">Finishing a sign-in</h1>
+  <noscript>
+    <p>Copy the whole address from the browser's address bar and paste it where Jukelet asked for it.</p>
+  </noscript>
+  <div id="returning" hidden>
+    <p>Taking you back to Jukelet at <code id="node"></code>, which finishes the sign-in.</p>
+    <p><a id="back">Go back to Jukelet</a></p>
+  </div>
+  <div id="idle" hidden>
+    <p>A music service sends the browser here at the end of a sign-in that a Jukelet began. Opened by itself, this
+      page has nothing to do.</p>
+  </div>
+  <div id="away" hidden>
+    <p>Jukelet asked to be sent back to <code id="elsewhere"></code>, which is not an address on a local network, so
+      this page does not send the sign-in there.</p>
+  </div>
+  <div id="agreed" hidden>
+    <p>The service agreed. One step is left: copy this address and paste it where Jukelet asked for it, and Jukelet
+      finishes the sign-in.</p>
+  </div>
+  <div id="refused" hidden>
+    <p>The service did not let Jukelet in (<code id="reason"></code>), and nothing was signed in.</p>
+    <p id="tell" hidden>Pasting this address where Jukelet asked for it tells Jukelet so.</p>
+    <p>To try again, begin the sign-in in Jukelet anew.</p>
+  </div>
+  <div id="stateless" hidden>
+    <p>The address has a code but no state, which every sign-in that Jukelet begins brings back, so Jukelet would not
+      take it. To sign in, begin the sign-in in Jukelet anew.</p>
+  </div>
+  <div id="address" hidden>
+    <label for="field">The address</label>
+    <textarea id="field" readonly rows="4" spellcheck="false"></textarea>
+    <button id="copy" type="button">Copy the address</button>
+    <p id="status" role="status"></p>
+  </div>
+  <p class="note">This page keeps nothing, and it sends a sign-in only back to a Jukelet on your own network. The code
+    in the address works only for the Jukelet that began the sign-in, which holds the other half of it, and only for a
+    few minutes.</p>
+</main>
+<script>
+"use strict";
+(() => {
+  const element = (id) => document.getElementById(id);
+  const fields = new URLSearchParams(location.search);
+  const refusal = fields.get("error");
+  const code = fields.get("code");
+  const state = fields.get("state") || "";
+
+  // Whether a host is on a local network: an IP address of a loopback, private or link-local range, or a name that
+  // public DNS does not give out. The address has been through the URL parser, so an IPv4 address is in dotted
+  // decimal and an IPv6 address in brackets and lower case.
+  const local = (host) => {
+    if (host.startsWith("[")) {
+      return host === "[::1]" || /^\[f[cd][0-9a-f]{2}:/.test(host) || /^\[fe[89ab][0-9a-f]:/.test(host);
+    }
+    const four = host.match(/^(\d+)\.(\d+)\.\d+\.\d+$/);
+    if (four) {
+      const [a, b] = [Number(four[1]), Number(four[2])];
+      return a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) ||
+        (a === 169 && b === 254);
+    }
+    const name = host.replace(/\.$/, "");
+    return /^[a-z0-9-]+$/.test(name) || /\.(local|lan|home|home\.arpa|internal|localhost)$/.test(name);
+  };
+
+  // The page that finishes the sign-in, as the state names it after its first dot, or null when it names none.
+  const returnTo = (encoded) => {
+    let url;
+    try {
+      if (!/^[\w-]{1,2048}$/.test(encoded)) {
+        throw new Error("not base64url");
+      }
+      const padded = encoded.replace(/-/g, "+").replace(/_/g, "/") + "==".slice(0, (4 - (encoded.length % 4)) % 4);
+      url = new URL(atob(padded));
+    } catch {
+      return { ok: false, host: "" };
+    }
+    const ok = (url.protocol === "http:" || url.protocol === "https:") && !url.username && !url.password &&
+      !url.search && !url.hash && local(url.hostname);
+    return { ok, host: url.host || url.protocol, page: url.origin + url.pathname };
+  };
+
+  const dot = state.indexOf(".");
+  const back = dot > 0 && (code || refusal !== null) ? returnTo(state.slice(dot + 1)) : null;
+  if (back && back.ok) {
+    // The service's whole answer goes to the node, which checks the state; the page leaves the history, so that
+    // going back does not bring the code here again.
+    const target = back.page + location.search;
+    element("heading").textContent = "Back to Jukelet";
+    element("node").textContent = back.host;
+    element("back").href = target;
+    element("returning").hidden = false;
+    location.replace(target);
+    return;
+  }
+  if (back) {
+    element("elsewhere").textContent = back.host || "an address that cannot be read";
+    element("away").hidden = false;
+  }
+
+  // The whole address, as the service sent the browser to it: the node checks it against the registered address
+  // and the sign-in's state.
+  const address = location.href;
+  // Jukelet takes an address only with the state of the sign-in it began, so one without a state is offered to
+  // nobody.
+  const answers = state !== "";
+  if (refusal !== null) {
+    element("heading").textContent = "Not signed in";
+    // A word of the service, such as access_denied; it came in the address, so it is cut to what a word is.
+    element("reason").textContent = refusal.replace(/[^\w.-]/g, "").slice(0, 64) || "no reason given";
+    element("refused").hidden = false;
+    if (!answers) {
+      return;
+    }
+    element("tell").hidden = false;
+  } else if (code) {
+    if (!answers) {
+      element("heading").textContent = "Not a sign-in of Jukelet";
+      element("stateless").hidden = false;
+      return;
+    }
+    element("heading").textContent = "Almost done";
+    element("agreed").hidden = false;
+  } else {
+    element("idle").hidden = false;
+    return;
+  }
+  const field = element("field");
+  const status = element("status");
+  field.value = address;
+  element("address").hidden = false;
+  element("copy").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(address);
+      status.textContent = "Copied.";
+    } catch {
+      field.focus();
+      field.select();
+      status.textContent = "The browser did not let the page copy it. The address is selected: copy it by hand.";
+    }
+  });
+})();
+</script>
+</body>
+</html>
