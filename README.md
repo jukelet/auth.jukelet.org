@@ -13,14 +13,18 @@ The decision and the contract with the node are ADR 0039 of
 The service sends the browser to `/callback` with a `code` (or an `error`) and the `state` that the Jukelet began
 the sign-in with.
 
-- **A sign-in begun in Jukelet's WebUI** has `state` of the form `<check>.<return>`, where `<return>` is the address
-  of the WebUI's page that finishes the sign-in, in base64url without padding. The page sends the browser there with
-  the service's whole answer, and leaves the history, but only when the address is `http` or `https` without a name,
-  password, query or fragment, and its host is on a local network:
+- **A sign-in begun in Jukelet's WebUI** has `state` of the form `<check>.<origin>`. `<origin>` is the origin of
+  that WebUI as the URL standard writes one (`http://192.168.1.20:8080`: ASCII, no path, no slash at its end), in
+  base64url without padding. The page sends the browser to `<origin>/accounts/finish` with `code` or `error`, and
+  `state`, and nothing else of the address. It also leaves the history. It does so only when the origin is `http`
+  or `https` and its host is on a local network:
   - an IP address of a loopback, private or link-local range (`127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`,
     `192.168.0.0/16`, `169.254.0.0/16`, `::1`, `fc00::/7`, `fe80::/10`);
   - a name that public DNS does not give out: one label, or one ending in `.local`, `.lan`, `.home`, `.home.arpa`,
     `.internal` or `.localhost`.
+
+  Because only the origin is taken, the page cannot be used to send a browser to another page of a device on the
+  network with words of someone else's choosing.
 - **Otherwise**, and for a sign-in begun on the command line (`state` without a dot), it shows the whole address and
   a button to copy it, to be pasted where Jukelet asked for it.
 

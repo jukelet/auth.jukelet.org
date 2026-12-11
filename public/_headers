@@ -7,6 +7,6 @@
   Content-Security-Policy: default-src 'none'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
 
 /callback
-  Content-Security-Policy: default-src 'none'; script-src 'sha256-LNPsWHmhObdwGADuVTioI+tR4wvwMT8PJ9bB3KdLuII='; style-src 'sha256-4ZpXrICVV68ZlsqNimX7Ibh903VvZnUpZ5R1GrY+gCg='; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; script-src 'sha256-KwuOGemI2H1P9M0W7yAwV6XGBD/NNVGpuY/Bs0blrwc='; style-src 'sha256-4ZpXrICVV68ZlsqNimX7Ibh903VvZnUpZ5R1GrY+gCg='; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
   Cache-Control: no-store
   X-Robots-Tag: noindex
