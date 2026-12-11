@@ -35,8 +35,10 @@ async function serve(context: BrowserContext, nodes: string[] = []): Promise<str
   return requests;
 }
 
-/** The state of a sign-in begun in the WebUI, which names the page that finishes it. */
-const returningTo = (page: string) => `made-up-check.${Buffer.from(page).toString("base64url")}`;
+/** The state of a sign-in begun in the WebUI, which names the WebUI's origin. */
+const returningTo = (origin: string) => `made-up-check.${Buffer.from(origin).toString("base64url")}`;
+/** The WebUI's page that finishes a sign-in. */
+const finish = (origin: string) => `${origin}/accounts/finish`;
 
 /** Everything the browser complained about: errors, and what the page's policy blocked. */
 function complaints(page: Page): string[] {
@@ -203,15 +205,21 @@ test("the page is accessible and fits a phone", async ({ page, context }) => {
   expect(overflow).toBeLessThanOrEqual(0);
 });
 
-test("a sign-in begun in the WebUI goes back to the node with the service's whole answer", async ({ context }) => {
-  const node = "http://192.168.1.20:8080/accounts/finish";
-  const requests = await serve(context, [node]);
-  for (const answer of ["code=made-up_code-1", "error=access_denied"]) {
-    const query = `?${answer}&state=${returningTo(node)}`;
+test("a sign-in begun in the WebUI goes back to the node with the code or the refusal and the state", async ({
+  context,
+}) => {
+  const node = "http://192.168.1.20:8080";
+  const requests = await serve(context, [finish(node)]);
+  const state = returningTo(node);
+  // What the node does not read stays behind: here a word that someone added to the address.
+  for (const [answer, back] of [
+    [`code=made-up_code-1&state=${state}&then=reboot`, `code=made-up_code-1&state=${state}`],
+    [`state=${state}&error=access_denied&error_description=made-up`, `error=access_denied&state=${state}`],
+  ]) {
     const page = await context.newPage();
     const seen = complaints(page);
-    await page.goto(`${ADDRESS}${query}`, { waitUntil: "commit" });
-    await page.waitForURL(`${node}${query}`);
+    await page.goto(`${ADDRESS}?${answer}`, { waitUntil: "commit" });
+    await page.waitForURL(`${finish(node)}?${back}`);
     // The page replaced itself in the history, so going back does not bring the code to it again: a new tab's
     // history holds its first, empty page and the node's.
     expect(await page.evaluate(() => history.length)).toBe(2);
@@ -219,64 +227,70 @@ test("a sign-in begun in the WebUI goes back to the node with the service's whol
     await page.close();
   }
   expect(requests).toEqual([
-    `${ADDRESS}?code=made-up_code-1&state=${returningTo(node)}`,
-    `${node}?code=made-up_code-1&state=${returningTo(node)}`,
-    `${ADDRESS}?error=access_denied&state=${returningTo(node)}`,
-    `${node}?error=access_denied&state=${returningTo(node)}`,
+    `${ADDRESS}?code=made-up_code-1&state=${state}&then=reboot`,
+    `${finish(node)}?code=made-up_code-1&state=${state}`,
+    `${ADDRESS}?state=${state}&error=access_denied&error_description=made-up`,
+    `${finish(node)}?error=access_denied&state=${state}`,
   ]);
 });
 
 test("every kind of address on a local network is returned to", async ({ page, context }) => {
   const nodes = [
-    "http://127.0.0.1:8080/finish",
-    "http://10.1.2.3/finish",
-    "http://172.16.0.5/finish",
-    "http://172.31.255.1/finish",
-    "http://192.168.0.2/finish",
-    "http://169.254.10.20/finish",
-    "http://[::1]:8080/finish",
-    "http://[fd12:3456::1]/finish",
-    "http://[fe80::1]/finish",
-    "http://jukelet:8080/finish",
-    "http://jukelet.local/finish",
-    "http://jukebox.lan/finish",
-    "http://jukebox.home/finish",
-    "http://node.home.arpa/finish",
-    "https://box.internal/finish",
-    "http://jukelet.localhost/finish",
+    "http://127.0.0.1:8080",
+    "http://10.1.2.3",
+    "http://172.16.0.5",
+    "http://172.31.255.1",
+    "http://192.168.0.2",
+    "http://169.254.10.20",
+    "http://[::1]:8080",
+    "http://[fd12:3456::1]",
+    "http://[fe80::1]",
+    "http://jukelet:8080",
+    "http://jukelet.local",
+    "http://jukebox.lan",
+    "http://jukebox.home",
+    "http://node.home.arpa",
+    "https://box.internal",
+    "http://jukelet.localhost",
   ];
-  await serve(context, nodes);
+  await serve(context, nodes.map(finish));
   for (const node of nodes) {
     const query = `?code=made-up&state=${returningTo(node)}`;
     await page.goto(`${ADDRESS}${query}`, { waitUntil: "commit" });
-    await page.waitForURL(`${node}${query}`);
+    await page.waitForURL(`${finish(node)}${query}`);
   }
 });
 
-test("an address outside a local network is not returned to, and the address is shown to copy", async ({
+test("an origin outside a local network, or more than an origin, is not returned to; the address is shown to copy", async ({
   page,
   context,
 }) => {
   const elsewhere: [string, string][] = [
-    ["https://example.com/finish", "example.com"],
-    ["http://192.168.1.20.example.com/finish", "192.168.1.20.example.com"],
-    ["http://jukelet.local.example.com/finish", "jukelet.local.example.com"],
-    ["http://localhost.example.com/finish", "localhost.example.com"],
-    ["http://172.32.0.1/finish", "172.32.0.1"],
-    ["http://203.0.113.5/finish", "203.0.113.5"],
-    ["http://[2001:db8::1]/finish", "[2001:db8::1]"],
-    ["http://[::ffff:192.168.1.20]/finish", "[::ffff:c0a8:114]"],
-    ["http://user:secret@192.168.1.20/finish", "192.168.1.20"],
-    ["http://192.168.1.20/finish?then=elsewhere", "192.168.1.20"],
-    ["http://192.168.1.20/finish#elsewhere", "192.168.1.20"],
-    ["ftp://192.168.1.20/finish", "192.168.1.20"],
+    ["https://example.com", "example.com"],
+    ["http://192.168.1.20.example.com", "192.168.1.20.example.com"],
+    ["http://jukelet.local.example.com", "jukelet.local.example.com"],
+    ["http://localhost.example.com", "localhost.example.com"],
+    ["http://172.32.0.1", "172.32.0.1"],
+    ["http://203.0.113.5", "203.0.113.5"],
+    ["http://[2001:db8::1]", "[2001:db8::1]"],
+    ["http://[::ffff:192.168.1.20]", "[::ffff:c0a8:114]"],
+    // More than an origin, or an origin written otherwise than the URL standard writes it.
+    ["http://192.168.1.20/cgi-bin/admin", "192.168.1.20"],
+    ["http://192.168.1.20/", "192.168.1.20"],
+    ["http://192.168.1.20:80", "192.168.1.20"],
+    ["http://192.168.1.20?then=reboot", "192.168.1.20"],
+    ["http://192.168.1.20#then", "192.168.1.20"],
+    ["http://user:secret@192.168.1.20", "192.168.1.20"],
+    ["HTTP://JUKELET.LOCAL", "jukelet.local"],
+    ["ftp://192.168.1.20", "192.168.1.20"],
     ["javascript:alert(1)", "javascript:"],
     ["data:text/html,made-up", "data:"],
   ];
   const requests = await serve(context);
   const seen = complaints(page);
   const states = [
-    ...elsewhere.map(([page, host]) => [returningTo(page), host]),
+    ...elsewhere.map(([origin, host]) => [returningTo(origin), host]),
+    [returningTo("http://küche.local"), "an address that cannot be read"],
     ["made-up-check.", "an address that cannot be read"],
     ["made-up-check.!!", "an address that cannot be read"],
     ["made-up-check.QQ", "an address that cannot be read"],

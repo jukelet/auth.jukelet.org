@@ -6,10 +6,11 @@
   its app at the service, and the node compares the address it is given with the registered one, so it never moves.
 
   The service puts a code (or a refusal) and the sign-in's state into the address. A sign-in begun in Jukelet's
-  WebUI writes into the state, after a dot and in base64url, the address of the WebUI's page that finishes it: the
-  page sends the browser there with the service's whole answer, if that address is on a local network. Otherwise, and
-  for a sign-in begun on the command line, it shows the whole address to be copied to the Jukelet that began the
-  sign-in. Only that Jukelet holds the verifier the code needs (PKCE), and it checks the state.
+  WebUI writes into the state, after a dot and in base64url, the origin of that WebUI: the page sends the browser to
+  the WebUI's page that finishes a sign-in, /accounts/finish, with the code or the refusal and the state, if that
+  origin is on a local network. Otherwise, and for a sign-in begun on the command line, it shows the whole address
+  to be copied to the Jukelet that began the sign-in. Only that Jukelet holds the verifier the code needs (PKCE),
+  and it checks the state.
 
   The page loads nothing, keeps nothing and makes no request. Its policy below holds it to that, public/_headers
   repeats the policy, and tests/callback.spec.ts checks both in a browser; a change of the script or of the style
@@ -18,7 +19,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-LNPsWHmhObdwGADuVTioI+tR4wvwMT8PJ9bB3KdLuII='; style-src 'sha256-4ZpXrICVV68ZlsqNimX7Ibh903VvZnUpZ5R1GrY+gCg='; img-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-KwuOGemI2H1P9M0W7yAwV6XGBD/NNVGpuY/Bs0blrwc='; style-src 'sha256-4ZpXrICVV68ZlsqNimX7Ibh903VvZnUpZ5R1GrY+gCg='; img-src data:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -128,29 +129,44 @@ button:focus-visible { outline: 3px solid #f0b400; outline-offset: 2px; }
     return /^[a-z0-9-]+$/.test(name) || /\.(local|lan|home|home\.arpa|internal|localhost)$/.test(name);
   };
 
-  // The page that finishes the sign-in, as the state names it after its first dot, or null when it names none.
+  // The WebUI's page that finishes the sign-in, for the origin the state names after its first dot. The origin is
+  // written as the URL standard writes one (ASCII, no path, no slash at its end) and nothing else is taken, so the
+  // page cannot be made to send a browser to another page of a device on the network.
   const returnTo = (encoded) => {
     let url;
+    let text;
     try {
-      if (!/^[\w-]{1,2048}$/.test(encoded)) {
+      if (!/^[\w-]{1,512}$/.test(encoded)) {
         throw new Error("not base64url");
       }
       const padded = encoded.replace(/-/g, "+").replace(/_/g, "/") + "==".slice(0, (4 - (encoded.length % 4)) % 4);
-      url = new URL(atob(padded));
+      text = atob(padded);
+      if (!/^[\x21-\x7e]+$/.test(text)) {
+        throw new Error("not printable ASCII");
+      }
+      url = new URL(text);
     } catch {
       return { ok: false, host: "" };
     }
-    const ok = (url.protocol === "http:" || url.protocol === "https:") && !url.username && !url.password &&
-      !url.search && !url.hash && local(url.hostname);
-    return { ok, host: url.host || url.protocol, page: url.origin + url.pathname };
+    const ok = (url.protocol === "http:" || url.protocol === "https:") && text === url.origin &&
+      local(url.hostname);
+    return { ok, host: url.host || url.protocol, page: `${url.origin}/accounts/finish` };
   };
 
-  const dot = state.indexOf(".");
-  const back = dot > 0 && (code || refusal !== null) ? returnTo(state.slice(dot + 1)) : null;
+  const back = state.includes(".") && (code || refusal !== null)
+    ? returnTo(state.slice(state.indexOf(".") + 1))
+    : null;
   if (back && back.ok) {
-    // The service's whole answer goes to the node, which checks the state; the page leaves the history, so that
-    // going back does not bring the code here again.
-    const target = back.page + location.search;
+    // Only what the node reads goes back to it: the code or the refusal, and the state, which it checks. The page
+    // leaves the history, so that going back does not bring the code here again.
+    const answer = new URLSearchParams();
+    for (const name of ["code", "error", "state"]) {
+      const value = fields.get(name);
+      if (value !== null) {
+        answer.set(name, value);
+      }
+    }
+    const target = `${back.page}?${answer}`;
     element("heading").textContent = "Back to Jukelet";
     element("node").textContent = back.host;
     element("back").href = target;
